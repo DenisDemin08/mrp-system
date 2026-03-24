@@ -1,0 +1,123 @@
+package repositories
+
+import (
+	"database/sql"
+	"fmt"
+	"mrp-system/backend/models"
+
+	"github.com/jmoiron/sqlx"
+)
+
+type NomenclatureRepository struct {
+	db *sqlx.DB
+}
+
+func NewNomenclatureRepository(db *sqlx.DB) *NomenclatureRepository {
+	return &NomenclatureRepository{db: db}
+}
+
+func (r *NomenclatureRepository) GetAll() ([]models.Nomenclature, error) {
+	var items []models.Nomenclature
+	query := `SELECT id, code, parentcode, type, unit, quantity, price, manufacturing_time, created_at, updated_at
+              FROM Nomenclature ORDER BY parentcode, code`
+	err := r.db.Select(&items, query)
+	return items, err
+}
+
+func (r *NomenclatureRepository) GetByID(id int) (*models.Nomenclature, error) {
+	var item models.Nomenclature
+	query := `SELECT id, code, parentcode, type, unit, quantity, price, manufacturing_time, created_at, updated_at
+              FROM Nomenclature WHERE id = @p1`
+	err := r.db.Get(&item, query, id)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return &item, err
+}
+
+func (r *NomenclatureRepository) GetByCode(code string) (*models.Nomenclature, error) {
+	var item models.Nomenclature
+	query := `SELECT id, code, parentcode, type, unit, quantity, price, manufacturing_time, created_at, updated_at
+              FROM Nomenclature WHERE code = @p1`
+	err := r.db.Get(&item, query, code)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return &item, err
+}
+
+func (r *NomenclatureRepository) Create(item *models.Nomenclature) error {
+	query := `INSERT INTO Nomenclature (code, parentcode, type, unit, quantity, price, manufacturing_time, created_at, updated_at)
+              OUTPUT INSERTED.id
+              VALUES (@p1, @p2, @p3, @p4, @p5, @p6, @p7, GETDATE(), GETDATE())`
+
+	err := r.db.QueryRow(query, item.Code, item.ParentCode, item.Type, item.Unit, item.Quantity, item.Price, item.ManufacturingTime).Scan(&item.ID)
+	return err
+}
+
+func (r *NomenclatureRepository) Update(item *models.Nomenclature) error {
+	existing, err := r.GetByID(item.ID)
+	if err != nil {
+		return err
+	}
+	if existing == nil {
+		return sql.ErrNoRows
+	}
+	if existing.Code != item.Code {
+		return fmt.Errorf("cannot change code of existing item")
+	}
+
+	query := `UPDATE Nomenclature 
+              SET parentcode = @p1, type = @p2, unit = @p3, quantity = @p4, price = @p5, 
+                  manufacturing_time = @p6, updated_at = GETDATE()
+              WHERE id = @p7`
+	_, err = r.db.Exec(query, item.ParentCode, item.Type, item.Unit, item.Quantity, item.Price, item.ManufacturingTime, item.ID)
+	return err
+}
+
+func (r *NomenclatureRepository) Delete(id int) error {
+	tx, err := r.db.Beginx()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var code string
+	err = tx.Get(&code, "SELECT code FROM Nomenclature WHERE id = @p1", id)
+	if err != nil {
+		return err
+	}
+
+	deleteQuery := `
+        WITH descendants AS (
+            SELECT id, code FROM Nomenclature WHERE code = @p1
+            UNION ALL
+            SELECT n.id, n.code FROM Nomenclature n
+            INNER JOIN descendants d ON n.parentcode = d.code
+        )
+        DELETE FROM Nomenclature WHERE id IN (SELECT id FROM descendants)
+    `
+	_, err = tx.Exec(deleteQuery, code)
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}
+
+func (r *NomenclatureRepository) GetDescendants(code string) ([]models.Nomenclature, error) {
+	var items []models.Nomenclature
+	query := `
+        WITH descendants AS (
+            SELECT id, code, parentcode, type, unit, quantity, price, manufacturing_time, created_at, updated_at
+            FROM Nomenclature WHERE code = @p1
+            UNION ALL
+            SELECT n.id, n.code, n.parentcode, n.type, n.unit, n.quantity, n.price, n.manufacturing_time, n.created_at, n.updated_at
+            FROM Nomenclature n
+            INNER JOIN descendants d ON n.parentcode = d.code
+        )
+        SELECT * FROM descendants
+    `
+	err := r.db.Select(&items, query, code)
+	return items, err
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"net/http"
 	"os"
 
 	"mrp-system/backend/db"
@@ -35,8 +36,13 @@ func main() {
 	}
 	defer dbConn.Close()
 
-	repo := repositories.NewNomenclatureRepository(dbConn)
-	handler := handlers.NewNomenclatureHandler(repo)
+	// Репозитории
+	nRepo := repositories.NewNomenclatureRepository(dbConn)
+	wRepo := repositories.NewWarehouseRepository(dbConn)
+
+	// Обработчики
+	nHandler := handlers.NewNomenclatureHandler(nRepo)
+	wHandler := handlers.NewWarehouseHandler(wRepo, nRepo)
 
 	router := gin.Default()
 
@@ -48,20 +54,28 @@ func main() {
 		AllowCredentials: true,
 	}))
 
-	// Регистрируем маршруты API
+	// Маршруты номенклатуры
 	api := router.Group("/api")
 	{
-		api.GET("/nomenclature", handler.GetAll)
-		api.GET("/nomenclature/:id", handler.GetOne)
-		api.POST("/nomenclature", handler.Create)
-		api.PUT("/nomenclature/:id", handler.Update)
-		api.DELETE("/nomenclature/:id", handler.Delete)
+		api.GET("/nomenclature", nHandler.GetAll)
+		api.GET("/nomenclature/:id", nHandler.GetOne)
+		api.POST("/nomenclature", nHandler.Create)
+		api.PUT("/nomenclature/:id", nHandler.Update)
+		api.DELETE("/nomenclature/:id", nHandler.Delete)
+
+		// Маршруты складских операций
+		api.GET("/warehouse", wHandler.GetAll)
+		api.GET("/warehouse/:id", wHandler.GetOne)
+		api.POST("/warehouse", wHandler.Create)
+		api.PUT("/warehouse/:id", wHandler.Update)
+		api.DELETE("/warehouse/:id", wHandler.Delete)
+		api.GET("/warehouse/stock/:code", wHandler.GetStock)
+		api.GET("/warehouse/operations/:code", wHandler.GetOperationsByNomenclature)
 	}
 
 	router.GET("/favicon.ico", func(c *gin.Context) {
-		c.String(200, "")
+		c.Status(http.StatusNoContent)
 	})
-
 	router.GET("/ping", func(c *gin.Context) {
 		c.String(200, "pong")
 	})

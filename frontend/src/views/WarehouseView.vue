@@ -1,0 +1,181 @@
+<template>
+  <div class="container mt-4">
+    <h1>Складские операции</h1>
+
+    <div class="row">
+      <div class="col-md-5">
+        <h3>{{ editing ? 'Редактировать операцию' : 'Добавить операцию' }}</h3>
+        <form @submit.prevent="saveOperation">
+          <div class="mb-3">
+            <label class="form-label">Номенклатура</label>
+            <select v-model="form.nomenclatureCode" class="form-select" required>
+              <option v-for="item in items" :key="item.code" :value="item.code">
+                {{ item.code }} - {{ item.type }}
+              </option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Тип операции</label>
+            <select v-model="form.operationType" class="form-select" required>
+              <option value="Поступление">Поступление</option>
+              <option value="Расход">Расход</option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Количество</label>
+            <input type="number" v-model.number="form.quantity" class="form-control" required min="1">
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Дата и время</label>
+            <input type="datetime-local" v-model="form.operationTime" class="form-control">
+          </div>
+          <button type="submit" class="btn btn-success">{{ editing ? 'Обновить' : 'Создать' }}</button>
+          <button v-if="editing" type="button" class="btn btn-secondary ms-2" @click="resetForm">Отмена</button>
+        </form>
+      </div>
+
+      <div class="col-md-7">
+        <h3>История операций</h3>
+        <input type="text" v-model="filterCode" class="form-control mb-2" placeholder="Фильтр по коду">
+        <table class="table table-sm">
+          <thead>
+            <tr>
+              <th>Код</th><th>Тип</th><th>Кол-во</th><th>Дата</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="op in filteredOperations" :key="op.id">
+              <td>{{ op.nomenclatureCode }}</td>
+              <td>{{ op.operationType }}</td>
+              <td>{{ op.quantity }}</td>
+              <td>{{ formatDate(op.operationTime) }}</td>
+              <td>
+                <button class="btn btn-sm btn-primary me-1" @click="editOperation(op)">Edit</button>
+                <button class="btn btn-sm btn-danger" @click="deleteOperation(op.id)">Del</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="mt-4">
+      <h3>Текущие остатки</h3>
+      <table class="table table-bordered">
+        <thead>
+          <tr><th>Код</th><th>Тип</th><th>Остаток</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="item in items" :key="item.code">
+            <td>{{ item.code }}</td>
+            <td>{{ item.type }}</td>
+            <td>{{ stocks[item.code] ?? '—' }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</template>
+
+<script>
+import api from '@/services/api';
+
+export default {
+  data() {
+    return {
+      items: [],
+      operations: [],
+      stocks: {},
+      form: {
+        id: null,
+        nomenclatureCode: '',
+        operationType: 'Поступление',
+        quantity: 1,
+        operationTime: ''
+      },
+      editing: false,
+      filterCode: ''
+    };
+  },
+  computed: {
+    filteredOperations() {
+      if (!this.filterCode) return this.operations;
+      return this.operations.filter(op => op.nomenclatureCode.includes(this.filterCode));
+    }
+  },
+  async mounted() {
+    await this.loadData();
+  },
+  methods: {
+    async loadData() {
+      try {
+        this.items = await api.getAll();
+        this.operations = await api.getAllWarehouse();
+        for (const item of this.items) {
+          const stock = await api.getStock(item.code);
+          this.stocks[item.code] = stock.stock;
+        }
+      } catch (e) {
+        console.error(e);
+        alert('Ошибка загрузки данных');
+      }
+    },
+    formatDate(dateStr) {
+      if (!dateStr) return '';
+      return new Date(dateStr).toLocaleString();
+    },
+    resetForm() {
+      this.form = {
+        id: null,
+        nomenclatureCode: '',
+        operationType: 'Поступление',
+        quantity: 1,
+        operationTime: ''
+      };
+      this.editing = false;
+    },
+    editOperation(op) {
+      this.form = {
+        id: op.id,
+        nomenclatureCode: op.nomenclatureCode,
+        operationType: op.operationType,
+        quantity: op.quantity,
+        operationTime: op.operationTime.slice(0, 16)
+      };
+      this.editing = true;
+    },
+    async saveOperation() {
+  try {
+    const payload = { ...this.form };
+    // Преобразование даты в формат RFC3339
+    if (payload.operationTime) {
+      payload.operationTime = payload.operationTime + ':00Z';
+    } else {
+      delete payload.operationTime;
+    }
+    if (this.editing) {
+      await api.updateWarehouseOperation(this.form.id, payload);
+    } else {
+      await api.createWarehouseOperation(payload);
+    }
+    await this.loadData();
+    this.resetForm();
+  } catch (e) {
+    console.error('Ошибка сохранения:', e);
+    const errorMsg = e.response?.data?.error || e.message;
+    alert('Ошибка: ' + errorMsg);
+  }
+},
+    async deleteOperation(id) {
+      if (!confirm('Удалить операцию?')) return;
+      try {
+        await api.deleteWarehouseOperation(id);
+        await this.loadData();
+      } catch (e) {
+        console.error(e);
+        alert('Ошибка удаления');
+      }
+    }
+  }
+};
+</script>

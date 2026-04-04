@@ -107,16 +107,25 @@ export default {
     await this.loadData();
   },
   methods: {
-   async loadData() {
-    try {
-        this.items = await api.getAll();
-        this.operations = await api.getAllWarehouse();
-        this.stocks = await api.getAllStocks();
-    } catch (e) {
-        console.error(e);
-        alert('Ошибка загрузки данных');
+   async loadData(retryCount = 0) {
+  try {
+    const [items, operations, stocks] = await Promise.all([
+      api.getAll(),
+      api.getAllWarehouse(),
+      api.getAllStocks()
+    ]);
+    this.items = items;
+    this.operations = operations;
+    this.stocks = stocks;
+  } catch (e) {
+    console.error(e);
+    if (retryCount < 3) {
+      setTimeout(() => this.loadData(retryCount + 1), 1000);
+    } else {
+      alert('Не удалось загрузить данные. Убедитесь, что бэкенд запущен.');
     }
-  },
+  }
+},
     formatDate(dateStr) {
       if (!dateStr) return '';
       return new Date(dateStr).toLocaleString();

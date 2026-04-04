@@ -37,7 +37,7 @@
             />
           </div>
           <div class="mb-3">
-            <label for="quantity" class="form-label">Количество</label>
+            <label for="quantity" class="form-label">Количество (норма расхода)</label>
             <input
               type="number"
               step="1"
@@ -136,7 +136,9 @@ export default {
         manufacturingTime: null,
         parentCode: null
       },
-      editingItem: false
+      editingItem: false,
+      abortController: null,
+      isMounted: false
     };
   },
   computed: {
@@ -145,18 +147,43 @@ export default {
     }
   },
   mounted() {
+    this.isMounted = true;
     this.loadItems();
+  },
+  beforeUnmount() {
+    this.isMounted = false;
+    if (this.abortController) {
+      this.abortController.abort();
+    }
   },
   methods: {
     async loadItems() {
-  try {
-    const data = await api.getAll();
-    this.items = Array.isArray(data) ? data : []; // гарантируем массив
-  } catch (error) {
-    console.error('Ошибка загрузки:', error);
-    this.items = []; // при ошибке сбрасываем в пустой массив
-    alert('Не удалось загрузить данные. Убедитесь, что бэкенд запущен.');
-  }
+    // Отменяем предыдущий запрос
+    if (this.abortController) {
+        this.abortController.abort();
+    }
+    this.abortController = new AbortController();
+
+    try {
+        const data = await api.getAll({ signal: this.abortController.signal });
+        if (this.isMounted && !this.abortController.signal.aborted) {
+            this.items = Array.isArray(data) ? data : [];
+        }
+    } catch (error) {
+        // Расширенная проверка на отмену запроса
+        if (error.code === 'ERR_CANCELED' ||
+            error.message === 'Request aborted' ||
+            error.name === 'CanceledError' ||
+            error.name === 'AbortError') {
+            console.log('Запрос отменён');
+            return; // не выводим ошибку и не показываем alert
+        }
+        console.error('Ошибка загрузки:', error);
+        if (this.isMounted && !this.abortController.signal.aborted) {
+            this.items = [];
+            alert('Не удалось загрузить данные. Убедитесь, что бэкенд запущен.');
+        }
+    }
 },
     resetForm() {
       this.form = {
@@ -200,27 +227,31 @@ export default {
         console.error('Ошибка сохранения:', error);
         if (error.response) {
           alert(`Ошибка: ${error.response.data.error || 'Неизвестная ошибка'}`);
+        } else if (error.name === 'CanceledError') {
+          console.log('Request cancelled');
         } else {
           alert('Не удалось сохранить элемент. Проверьте соединение с сервером.');
         }
       }
     },
     async confirmDelete(id) {
-  if (!confirm('Вы уверены, что хотите удалить этот элемент и всех его потомков?')) return;
-  try {
-    await api.delete(id);
-    await this.loadItems(); // перезагружаем дерево после успешного удаления
-  } catch (error) {
-    console.error('Ошибка удаления:', error);
-    if (error.response) {
-      alert(`Ошибка сервера: ${error.response.data.error || error.response.status}`);
-    } else if (error.request) {
-      alert('Сервер не отвечает. Проверьте, запущен ли бэкенд.');
-    } else {
-      alert('Ошибка при удалении: ' + error.message);
+      if (!confirm('Вы уверены, что хотите удалить этот элемент и всех его потомков?')) return;
+      try {
+        await api.delete(id);
+        await this.loadItems();
+      } catch (error) {
+        console.error('Ошибка удаления:', error);
+        if (error.response) {
+          alert(`Ошибка сервера: ${error.response.data.error || error.response.status}`);
+        } else if (error.request) {
+          alert('Сервер не отвечает. Проверьте, запущен ли бэкенд.');
+        } else if (error.name === 'CanceledError') {
+          console.log('Request cancelled');
+        } else {
+          alert('Ошибка при удалении: ' + error.message);
+        }
+      }
     }
-  }
-}
   }
 };
 </script>

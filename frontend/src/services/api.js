@@ -4,12 +4,12 @@ const API_URL = 'http://localhost:8080/api';
 
 export default {
     // Номенклатура
-    async getAll() {
-        const response = await axios.get(`${API_URL}/nomenclature`);
+    async getAll(config) {
+        const response = await axios.get(`${API_URL}/nomenclature`, config);
         return response.data;
     },
-    async getOne(id) {
-        const response = await axios.get(`${API_URL}/nomenclature/${id}`);
+    async getOne(id, config) {
+        const response = await axios.get(`${API_URL}/nomenclature/${id}`, config);
         return response.data;
     },
     async create(item) {

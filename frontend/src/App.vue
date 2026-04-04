@@ -15,8 +15,12 @@
         </div>
       </div>
     </nav>
-    <NomenclatureTree v-if="currentTab === 'tree'" />
-    <WarehouseView v-else />
+
+    <!-- keep-alive сохраняет состояние компонентов при переключении -->
+    <keep-alive>
+      <NomenclatureTree v-if="currentTab === 'tree'" />
+      <WarehouseView v-else-if="currentTab === 'warehouse'" />
+    </keep-alive>
   </div>
 </template>
 

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"log"
 	"net/http"
 	"strconv"
 	"time"
@@ -50,7 +51,7 @@ func (h *WarehouseHandler) GetOne(c *gin.Context) {
 }
 
 // GetStock возвращает текущий остаток по коду номенклатуры
-func (h *WarehouseHandler) GetStock(c *gin.Context) {
+/*func (h *WarehouseHandler) GetStock(c *gin.Context) {
 	code := c.Param("code")
 	stock, err := h.repo.GetCurrentStock(code)
 	if err != nil {
@@ -58,6 +59,18 @@ func (h *WarehouseHandler) GetStock(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"code": code, "stock": stock})
+}*/
+
+func (h *WarehouseHandler) GetAllStocks(c *gin.Context) {
+	stocks, err := h.repo.GetAllStocks()
+	if err != nil {
+		// Выводим ошибку в консоль сервера
+		log.Printf("ERROR in GetAllStocks: %v", err)
+		// Возвращаем клиенту понятный текст
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, stocks)
 }
 
 // GetOperationsByNomenclature возвращает операции для конкретной номенклатуры
@@ -81,7 +94,6 @@ func (h *WarehouseHandler) Create(c *gin.Context) {
 	if op.OperationTime.IsZero() {
 		op.OperationTime = time.Now()
 	}
-	// Проверяем существование номенклатуры
 	if _, err := h.nRepo.GetByCode(op.NomenclatureCode); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "nomenclature code does not exist"})
 		return

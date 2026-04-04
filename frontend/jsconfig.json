@@ -1,19 +1,15 @@
 {
   "compilerOptions": {
-    "target": "es5",
-    "module": "esnext",
-    "baseUrl": "./",
-    "moduleResolution": "node",
+    "target": "ES2020",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "baseUrl": ".",
     "paths": {
-      "@/*": [
-        "src/*"
-      ]
+      "@/*": ["src/*"]
     },
-    "lib": [
-      "esnext",
-      "dom",
-      "dom.iterable",
-      "scripthost"
-    ]
-  }
+    "lib": ["ESNext", "DOM", "DOM.Iterable", "ScriptHost"],
+    "ignoreDeprecations": "6.0"
+  },
+  "include": ["src/**/*", "src/**/*.vue", "src/**/*.js"],
+  "exclude": ["node_modules", "dist"]
 }

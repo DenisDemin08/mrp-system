@@ -44,9 +44,9 @@ export default {
     async deleteWarehouseOperation(id) {
         await axios.delete(`${API_URL}/warehouse/${id}`);
     },
-    async getStock(code) {
-        const response = await axios.get(`${API_URL}/warehouse/stock/${code}`);
-        return response.data;
+   async getAllStocks() {
+    const response = await axios.get(`${API_URL}/warehouse/stocks`);
+    return response.data;
     },
     async getOperationsByCode(code) {
         const response = await axios.get(`${API_URL}/warehouse/operations/${code}`);

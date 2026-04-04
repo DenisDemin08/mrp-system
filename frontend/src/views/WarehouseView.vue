@@ -66,11 +66,11 @@
           <tr><th>Код</th><th>Тип</th><th>Остаток</th></tr>
         </thead>
         <tbody>
-          <tr v-for="item in items" :key="item.code">
-            <td>{{ item.code }}</td>
-            <td>{{ item.type }}</td>
-            <td>{{ stocks[item.code] ?? '—' }}</td>
-          </tr>
+        <tr v-for="stock in stocks" :key="stock.code">
+        <td>{{ stock.code }}</td>
+        <td>{{ stock.type }}</td>
+        <td>{{ stock.quantity}}</td>
+        </tr>
         </tbody>
       </table>
     </div>
@@ -85,7 +85,7 @@ export default {
     return {
       items: [],
       operations: [],
-      stocks: {},
+      stocks: [],
       form: {
         id: null,
         nomenclatureCode: '',
@@ -107,19 +107,16 @@ export default {
     await this.loadData();
   },
   methods: {
-    async loadData() {
-      try {
+   async loadData() {
+    try {
         this.items = await api.getAll();
         this.operations = await api.getAllWarehouse();
-        for (const item of this.items) {
-          const stock = await api.getStock(item.code);
-          this.stocks[item.code] = stock.stock;
-        }
-      } catch (e) {
+        this.stocks = await api.getAllStocks();
+    } catch (e) {
         console.error(e);
         alert('Ошибка загрузки данных');
-      }
-    },
+    }
+  },
     formatDate(dateStr) {
       if (!dateStr) return '';
       return new Date(dateStr).toLocaleString();

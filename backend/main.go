@@ -54,23 +54,24 @@ func main() {
 		AllowCredentials: true,
 	}))
 
-	// Маршруты номенклатуры
 	api := router.Group("/api")
 	{
+		// Номенклатура
 		api.GET("/nomenclature", nHandler.GetAll)
 		api.GET("/nomenclature/:id", nHandler.GetOne)
 		api.POST("/nomenclature", nHandler.Create)
 		api.PUT("/nomenclature/:id", nHandler.Update)
 		api.DELETE("/nomenclature/:id", nHandler.Delete)
 
-		// Маршруты складских операций
-		api.GET("/warehouse", wHandler.GetAll)
+		// Склад
+		api.GET("/warehouse/stocks", wHandler.GetAllStocks)
+		api.GET("/warehouse/operations/:code", wHandler.GetOperationsByNomenclature)
+
 		api.GET("/warehouse/:id", wHandler.GetOne)
+		api.GET("/warehouse", wHandler.GetAll)
 		api.POST("/warehouse", wHandler.Create)
 		api.PUT("/warehouse/:id", wHandler.Update)
 		api.DELETE("/warehouse/:id", wHandler.Delete)
-		api.GET("/warehouse/stock/:code", wHandler.GetStock)
-		api.GET("/warehouse/operations/:code", wHandler.GetOperationsByNomenclature)
 	}
 
 	router.GET("/favicon.ico", func(c *gin.Context) {

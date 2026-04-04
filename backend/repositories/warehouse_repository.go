@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"database/sql"
+	"fmt"
 	"mrp-system/backend/models"
 
 	"github.com/jmoiron/sqlx"
@@ -42,17 +43,41 @@ func (r *WarehouseRepository) GetByNomenclatureCode(code string) ([]models.Wareh
 	return ops, err
 }
 
-func (r *WarehouseRepository) GetCurrentStock(code string) (int, error) {
-	var stock int
+// GetAllStocks возвращает остатки по всем номенклатурам
+// GetAllStocks возвращает остатки по всем номенклатурам
+func (r *WarehouseRepository) GetAllStocks() ([]map[string]interface{}, error) {
 	query := `
-        SELECT ISNULL(SUM(CASE WHEN operation_type = 'Поступление' THEN quantity 
-                               WHEN operation_type = 'Расход' THEN -quantity 
-                               ELSE 0 END), 0)
-        FROM WarehouseOperations
-        WHERE nomenclature_code = @p1
+        SELECT 
+            n.code, 
+            n.type, 
+            ISNULL(SUM(CASE WHEN wo.operation_type = 'Поступление' THEN wo.quantity ELSE 0 END), 0) - 
+            ISNULL(SUM(CASE WHEN wo.operation_type = 'Расход' THEN wo.quantity ELSE 0 END), 0) AS quantity
+        FROM dbo.Nomenclature n
+        LEFT JOIN dbo.WarehouseOperations wo ON n.code = wo.nomenclature_code
+        GROUP BY n.code, n.type
+        ORDER BY n.code
     `
-	err := r.db.Get(&stock, query, code)
-	return stock, err
+	rows, err := r.db.Queryx(query)
+	if err != nil {
+		return nil, fmt.Errorf("query error: %w", err)
+	}
+	defer rows.Close()
+
+	var stocks []map[string]interface{}
+	for rows.Next() {
+		var code string
+		var typ string
+		var quantity int
+		if err := rows.Scan(&code, &typ, &quantity); err != nil {
+			return nil, fmt.Errorf("scan error: %w", err)
+		}
+		stocks = append(stocks, map[string]interface{}{
+			"code":     code,
+			"type":     typ,
+			"quantity": quantity,
+		})
+	}
+	return stocks, nil
 }
 
 func (r *WarehouseRepository) Create(op *models.WarehouseOperation) error {

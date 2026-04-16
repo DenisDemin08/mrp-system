@@ -50,23 +50,11 @@ func (h *WarehouseHandler) GetOne(c *gin.Context) {
 	c.JSON(http.StatusOK, op)
 }
 
-// GetStock возвращает текущий остаток по коду номенклатуры
-/*func (h *WarehouseHandler) GetStock(c *gin.Context) {
-	code := c.Param("code")
-	stock, err := h.repo.GetCurrentStock(code)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"code": code, "stock": stock})
-}*/
-
+// GetStock возвращает все остатки
 func (h *WarehouseHandler) GetAllStocks(c *gin.Context) {
 	stocks, err := h.repo.GetAllStocks()
 	if err != nil {
-		// Выводим ошибку в консоль сервера
 		log.Printf("ERROR in GetAllStocks: %v", err)
-		// Возвращаем клиенту понятный текст
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}

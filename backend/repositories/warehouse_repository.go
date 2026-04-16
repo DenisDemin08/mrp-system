@@ -44,7 +44,6 @@ func (r *WarehouseRepository) GetByNomenclatureCode(code string) ([]models.Wareh
 }
 
 // GetAllStocks возвращает остатки по всем номенклатурам
-// GetAllStocks возвращает остатки по всем номенклатурам
 func (r *WarehouseRepository) GetAllStocks() ([]map[string]interface{}, error) {
 	query := `
         SELECT 

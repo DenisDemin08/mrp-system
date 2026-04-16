@@ -1,6 +1,6 @@
 <template>
   <div class="container mt-4">
-    <h1>Управление номенклатурой (MRP)</h1>
+    <h1>Управление номенклатурой</h1>
     <div class="row">
       <div class="col-md-4">
         <h3>{{ editingItem ? 'Редактировать элемент' : 'Создать элемент' }}</h3>

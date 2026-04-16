@@ -11,15 +11,18 @@
             <li class="nav-item">
               <a class="nav-link" :class="{ active: currentTab === 'warehouse' }" @click="currentTab = 'warehouse'">Склад</a>
             </li>
+            <li class="nav-item">
+              <a class="nav-link" :class="{ active: currentTab === 'orders' }" @click="currentTab = 'orders'">Заказы</a>
+            </li>
           </ul>
         </div>
       </div>
     </nav>
 
-    <!-- keep-alive сохраняет состояние компонентов при переключении -->
     <keep-alive>
       <NomenclatureTree v-if="currentTab === 'tree'" />
       <WarehouseView v-else-if="currentTab === 'warehouse'" />
+      <OrdersView v-else-if="currentTab === 'orders'" />
     </keep-alive>
   </div>
 </template>
@@ -27,14 +30,12 @@
 <script>
 import NomenclatureTree from './views/NomenclatureTree.vue';
 import WarehouseView from './views/WarehouseView.vue';
+import OrdersView from './views/OrdersView.vue';
 
 export default {
-  name: 'App',
-  components: { NomenclatureTree, WarehouseView },
+  components: { NomenclatureTree, WarehouseView, OrdersView },
   data() {
-    return {
-      currentTab: 'tree'
-    };
+    return { currentTab: 'tree' };
   }
 };
 </script>

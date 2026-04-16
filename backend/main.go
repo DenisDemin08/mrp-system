@@ -39,10 +39,12 @@ func main() {
 	// Репозитории
 	nRepo := repositories.NewNomenclatureRepository(dbConn)
 	wRepo := repositories.NewWarehouseRepository(dbConn)
+	orderRepo := repositories.NewOrderRepository(dbConn)
 
 	// Обработчики
 	nHandler := handlers.NewNomenclatureHandler(nRepo)
 	wHandler := handlers.NewWarehouseHandler(wRepo, nRepo)
+	orderHandler := handlers.NewOrderHandler(orderRepo, nRepo, wRepo)
 
 	router := gin.Default()
 
@@ -72,6 +74,12 @@ func main() {
 		api.POST("/warehouse", wHandler.Create)
 		api.PUT("/warehouse/:id", wHandler.Update)
 		api.DELETE("/warehouse/:id", wHandler.Delete)
+
+		api.GET("/orders", orderHandler.GetAll)
+		api.GET("/orders/:id", orderHandler.GetOne)
+		api.POST("/orders", orderHandler.Create)
+		api.PUT("/orders/:id", orderHandler.Update)
+		api.DELETE("/orders/:id", orderHandler.Delete)
 	}
 
 	router.GET("/favicon.ico", func(c *gin.Context) {

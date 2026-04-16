@@ -51,5 +51,25 @@ export default {
   async getOperationsByCode(code) {
     const response = await axios.get(`${API_URL}/warehouse/operations/${code}`);
     return response.data;
-  }
+  },
+  // Orders
+async getAllOrders() {
+    const response = await axios.get(`${API_URL}/orders`);
+    return response.data;
+},
+async getOrder(id) {
+    const response = await axios.get(`${API_URL}/orders/${id}`);
+    return response.data;
+},
+async createOrder(order) {
+    const response = await axios.post(`${API_URL}/orders`, order);
+    return response.data;
+},
+async updateOrder(id, order) {
+    const response = await axios.put(`${API_URL}/orders/${id}`, order);
+    return response.data;
+},
+async deleteOrder(id) {
+    await axios.delete(`${API_URL}/orders/${id}`);
+}
 };

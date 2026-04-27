@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -25,7 +26,7 @@ func NewOrderHandler(orderRepo *repositories.OrderRepository, nRepo *repositorie
 	}
 }
 
-// вспомогательная функция для получения остатка по коду из GetAllStocks
+// getStockByCode возвращает остаток по коду номенклатуры (через GetAllStocks)
 func (h *OrderHandler) getStockByCode(code string) (int, error) {
 	stocks, err := h.warehouseRepo.GetAllStocks()
 	if err != nil {
@@ -48,7 +49,68 @@ func (h *OrderHandler) getStockByCode(code string) (int, error) {
 	return 0, nil
 }
 
-// GetAll обрабатывает GET /api/orders
+// createExpense создаёт операцию расхода
+func (h *OrderHandler) createExpense(code string, quantity int) error {
+	op := models.WarehouseOperation{
+		NomenclatureCode: code,
+		OperationType:    "Расход",
+		Quantity:         quantity,
+		OperationTime:    time.Now(),
+	}
+	return h.warehouseRepo.Create(&op)
+}
+
+// coverRequirement рекурсивно покрывает потребность в компоненте code.
+// Сначала проверяет остаток самого компонента. Если хватает – списывает.
+// Если не хватает – списывает то, что есть, а недостающее покрывает прямыми потомками (один уровень вниз).
+// Материалы считаются критичными – заказ невыполним.
+func (h *OrderHandler) coverRequirement(code string, needed int) error {
+	if needed <= 0 {
+		return nil
+	}
+	// Информация о номенклатуре
+	nomencl, err := h.nRepo.GetByCode(code)
+	if err != nil || nomencl == nil {
+		return fmt.Errorf("компонент %s не найден", code)
+	}
+	if nomencl.Type == "материал" {
+		return fmt.Errorf("недостаточно материалов: %s требуется %d шт., материалы не подлежат списанию", code, needed)
+	}
+	stock, err := h.getStockByCode(code)
+	if err != nil {
+		return err
+	}
+	if stock >= needed {
+		// достаточно – списываем сразу
+		return h.createExpense(code, needed)
+	}
+	// Не хватает: списываем то, что есть
+	if stock > 0 {
+		if err := h.createExpense(code, stock); err != nil {
+			return err
+		}
+	}
+	deficit := needed - stock
+	// Разбираем на прямых потомков
+	children, err := h.nRepo.GetChildren(code)
+	if err != nil {
+		return fmt.Errorf("не удалось получить состав для %s: %v", code, err)
+	}
+	if len(children) == 0 {
+		// У компонента нет детей – значит, это конечная деталь, но её не хватает
+		return fmt.Errorf("недостаточно детали %s: требуется %d шт., а на складе только %d", code, needed, stock)
+	}
+	// Для каждого потомка покрываем потребность: количество потомка = дефицит * количество на единицу родителя
+	for childCode, qtyPerUnit := range children {
+		childNeeded := deficit * qtyPerUnit
+		if err := h.coverRequirement(childCode, childNeeded); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// GetAll возвращает все заказы
 func (h *OrderHandler) GetAll(c *gin.Context) {
 	orders, err := h.orderRepo.GetAll()
 	if err != nil {
@@ -58,7 +120,7 @@ func (h *OrderHandler) GetAll(c *gin.Context) {
 	c.JSON(http.StatusOK, orders)
 }
 
-// GetOne обрабатывает GET /api/orders/:id
+// GetOne возвращает заказ по ID
 func (h *OrderHandler) GetOne(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
@@ -77,14 +139,13 @@ func (h *OrderHandler) GetOne(c *gin.Context) {
 	c.JSON(http.StatusOK, order)
 }
 
-// Create обрабатывает POST /api/orders
+// Create обрабатывает POST /api/orders (без проверки остатка)
 func (h *OrderHandler) Create(c *gin.Context) {
 	var order models.Order
 	if err := c.ShouldBindJSON(&order); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	// Проверяем существование и тип номенклатуры
 	nomencl, err := h.nRepo.GetByCode(order.NomenclatureCode)
 	if err != nil || nomencl == nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "nomenclature code does not exist"})
@@ -93,18 +154,6 @@ func (h *OrderHandler) Create(c *gin.Context) {
 	if nomencl.Type == "материал" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "cannot order materials"})
 		return
-	}
-	// Проверяем остаток на складе (только если заказ открыт)
-	if order.Status == "Открыт" {
-		stock, err := h.getStockByCode(order.NomenclatureCode)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
-		}
-		if stock < order.Quantity {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "insufficient stock on warehouse"})
-			return
-		}
 	}
 	if order.OrderDate.IsZero() {
 		order.OrderDate = time.Now()
@@ -117,7 +166,7 @@ func (h *OrderHandler) Create(c *gin.Context) {
 	c.JSON(http.StatusCreated, order)
 }
 
-// Update обрабатывает PUT /api/orders/:id
+// Update обрабатывает PUT /api/orders/:id – закрытие заказа с рекурсивным списанием
 func (h *OrderHandler) Update(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
@@ -131,7 +180,6 @@ func (h *OrderHandler) Update(c *gin.Context) {
 	}
 	order.ID = id
 
-	// Получаем старый заказ для сравнения статуса
 	oldOrder, err := h.orderRepo.GetByID(id)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -142,7 +190,6 @@ func (h *OrderHandler) Update(c *gin.Context) {
 		return
 	}
 
-	// Проверка номенклатуры
 	nomencl, err := h.nRepo.GetByCode(order.NomenclatureCode)
 	if err != nil || nomencl == nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "nomenclature code does not exist"})
@@ -153,30 +200,12 @@ func (h *OrderHandler) Update(c *gin.Context) {
 		return
 	}
 
-	// Если статус меняется с "Открыт" на "Закрыт" – списываем со склада
 	if oldOrder.Status == "Открыт" && order.Status == "Закрыт" {
-		stock, err := h.getStockByCode(order.NomenclatureCode)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
-		}
-		if stock < order.Quantity {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "insufficient stock for closing order"})
-			return
-		}
-		// Создаём операцию расхода
-		op := models.WarehouseOperation{
-			NomenclatureCode: order.NomenclatureCode,
-			OperationType:    "Расход",
-			Quantity:         order.Quantity,
-			OperationTime:    time.Now(),
-		}
-		if err := h.warehouseRepo.Create(&op); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		if err := h.coverRequirement(order.NomenclatureCode, order.Quantity); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
 	} else if oldOrder.Status == "Закрыт" && order.Status == "Открыт" {
-		// Если меняем обратно – запретим
 		c.JSON(http.StatusBadRequest, gin.H{"error": "cannot reopen a closed order"})
 		return
 	}

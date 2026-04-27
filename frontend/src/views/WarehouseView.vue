@@ -26,12 +26,18 @@
           </div>
           <div class="mb-3">
             <label class="form-label">Дата и время</label>
-            <input type="datetime-local" v-model="form.operationTime" class="form-control">
+            <VueDatePicker
+              v-model="form.operationTime"
+              :enable-time-picker="true"
+              :auto-apply="true"
+              placeholder="Выберите дату и время"
+            />
           </div>
           <button type="submit" class="btn btn-success">{{ editing ? 'Обновить' : 'Создать' }}</button>
           <button v-if="editing" type="button" class="btn btn-secondary ms-2" @click="resetForm">Отмена</button>
         </form>
       </div>
+
       <div class="col-md-7">
         <h3>История операций</h3>
         <input type="text" v-model="filterCode" class="form-control mb-2" placeholder="Фильтр по коду">
@@ -54,15 +60,14 @@
         </table>
       </div>
     </div>
+
     <div class="mt-4">
       <h3>Текущие остатки</h3>
       <table class="table table-bordered">
         <thead><tr><th>Код</th><th>Тип</th><th>Остаток</th></tr></thead>
         <tbody>
           <tr v-for="stock in stocks" :key="stock.code">
-            <td>{{ stock.code }}</td>
-            <td>{{ stock.type }}</td>
-            <td>{{ stock.quantity }}</td>
+            <td>{{ stock.code }}</td><td>{{ stock.type }}</td><td>{{ stock.quantity }}</td>
           </tr>
         </tbody>
       </table>
@@ -84,7 +89,7 @@ export default {
         nomenclatureCode: '',
         operationType: 'Поступление',
         quantity: 1,
-        operationTime: ''
+        operationTime: null, // теперь хранит объект Date
       },
       editing: false,
       filterCode: '',
@@ -136,7 +141,7 @@ export default {
         nomenclatureCode: '',
         operationType: 'Поступление',
         quantity: 1,
-        operationTime: ''
+        operationTime: null
       };
       this.editing = false;
     },
@@ -146,17 +151,18 @@ export default {
         nomenclatureCode: op.nomenclatureCode,
         operationType: op.operationType,
         quantity: op.quantity,
-        operationTime: op.operationTime.slice(0, 16)
+        operationTime: new Date(op.operationTime) // преобразуем строку в Date
       };
       this.editing = true;
     },
     async saveOperation() {
       try {
         const payload = { ...this.form };
+        // Если operationTime — объект Date, конвертируем в ISO строку
         if (payload.operationTime) {
-          payload.operationTime = payload.operationTime + ':00Z';
+          payload.operationTime = payload.operationTime.toISOString();
         } else {
-          delete payload.operationTime;
+          delete payload.operationTime; // сервер сам подставит текущее время
         }
         if (this.editing) {
           await api.updateWarehouseOperation(this.form.id, payload);

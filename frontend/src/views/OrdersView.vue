@@ -19,11 +19,21 @@
           </div>
           <div class="mb-3">
             <label class="form-label">Дата заказа</label>
-            <input type="datetime-local" v-model="form.orderDate" class="form-control">
+            <VueDatePicker
+              v-model="form.orderDate"
+              :enable-time-picker="true"
+              :auto-apply="true"
+              placeholder="Выберите дату и время"
+            ></VueDatePicker>
           </div>
           <div class="mb-3">
             <label class="form-label">Требуемая дата</label>
-            <input type="datetime-local" v-model="form.requiredDate" class="form-control" required>
+            <VueDatePicker
+              v-model="form.requiredDate"
+              :enable-time-picker="true"
+              :auto-apply="true"
+              placeholder="Выберите дату и время"
+            ></VueDatePicker>
           </div>
           <div class="mb-3">
             <label class="form-label">Статус</label>
@@ -82,8 +92,8 @@ export default {
         id: null,
         nomenclatureCode: '',
         quantity: 1,
-        orderDate: '',
-        requiredDate: '',
+        orderDate: null,
+        requiredDate: null,
         status: 'Открыт'
       },
       editing: false,
@@ -121,8 +131,8 @@ export default {
         id: null,
         nomenclatureCode: '',
         quantity: 1,
-        orderDate: '',
-        requiredDate: '',
+        orderDate: null,
+        requiredDate: null,
         status: 'Открыт'
       };
       this.editing = false;
@@ -132,18 +142,33 @@ export default {
         id: order.id,
         nomenclatureCode: order.nomenclatureCode,
         quantity: order.quantity,
-        orderDate: order.orderDate.slice(0, 16),
-        requiredDate: order.requiredDate.slice(0, 16),
+        orderDate: this.toLocalDatetime(order.orderDate),
+        requiredDate: this.toLocalDatetime(order.requiredDate),
         status: order.status
       };
       this.editing = true;
     },
+    toLocalDatetime(isoString) {
+      if (!isoString) return null;
+      // Обратите внимание: new Date(isoString) создает дату в локальном часовом поясе пользователя.
+      // VueDatePicker сам корректно отобразит её, если передать объект Date.
+      return new Date(isoString);
+    },
+    formatDateForServer(date) {
+      if (!date) return null;
+      // Если date — это объект Date, форматируем в ISO строку.
+      if (date instanceof Date) {
+        return date.toISOString();
+      }
+      // Если date — это уже строка, отправляем как есть (может понадобиться для редактирования).
+      return date;
+    },
     async saveOrder() {
       try {
         const payload = { ...this.form };
-        if (payload.orderDate) payload.orderDate = payload.orderDate + ':00Z';
-        else delete payload.orderDate;
-        if (payload.requiredDate) payload.requiredDate = payload.requiredDate + ':00Z';
+        // Преобразуем даты в ISO строку для отправки на сервер
+        payload.orderDate = this.formatDateForServer(payload.orderDate);
+        payload.requiredDate = this.formatDateForServer(payload.requiredDate);
 
         if (this.editing) {
           await api.updateOrder(this.form.id, payload);

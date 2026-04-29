@@ -75,11 +75,13 @@ func main() {
 		api.PUT("/warehouse/:id", wHandler.Update)
 		api.DELETE("/warehouse/:id", wHandler.Delete)
 
+		// Заказы
 		api.GET("/orders", orderHandler.GetAll)
 		api.GET("/orders/:id", orderHandler.GetOne)
 		api.POST("/orders", orderHandler.Create)
 		api.PUT("/orders/:id", orderHandler.Update)
 		api.DELETE("/orders/:id", orderHandler.Delete)
+		api.GET("/orders/planning", orderHandler.GetPlanning)
 	}
 
 	router.GET("/favicon.ico", func(c *gin.Context) {

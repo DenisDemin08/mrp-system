@@ -58,7 +58,7 @@ func (r *NomenclatureRepository) Create(item *models.Nomenclature) error {
 	return err
 }
 
-// Update обновляет запись (code не меняется)
+// Update обновляет запись
 func (r *NomenclatureRepository) Update(item *models.Nomenclature) error {
 	existing, err := r.GetByID(item.ID)
 	if err != nil {
@@ -122,54 +122,6 @@ func (r *NomenclatureRepository) GetDescendants(code string) ([]models.Nomenclat
     `
 	err := r.db.Select(&items, query, code)
 	return items, err
-}
-
-// GetBOMItems возвращает карту необходимых компонентов (код -> общее количество)
-// для производства orderQuantity единиц rootCode, исключая материалы.
-func (r *NomenclatureRepository) GetBOMItems(rootCode string, orderQuantity int) (map[string]int, error) {
-	type BOMItem struct {
-		Code  string `db:"code"`
-		Total int    `db:"total_required"`
-	}
-	var items []BOMItem
-	query := `
-        WITH BOM AS (
-            SELECT 
-                code,
-                type,
-                quantity AS unit_qty,
-                1 AS multiplier
-            FROM Nomenclature
-            WHERE code = @rootCode
-
-            UNION ALL
-
-            SELECT 
-                child.code,
-                child.type,
-                child.quantity AS unit_qty,
-                parent.multiplier * child.quantity AS multiplier
-            FROM Nomenclature child
-            INNER JOIN BOM parent ON child.parentcode = parent.code
-            WHERE child.type != 'материал'
-        )
-        SELECT 
-            code,
-            SUM(unit_qty * multiplier * @orderQuantity) AS total_required
-        FROM BOM
-        WHERE code != @rootCode
-        GROUP BY code
-        ORDER BY code
-    `
-	err := r.db.Select(&items, query, sql.Named("rootCode", rootCode), sql.Named("orderQuantity", orderQuantity))
-	if err != nil {
-		return nil, err
-	}
-	result := make(map[string]int)
-	for _, item := range items {
-		result[item.Code] = item.Total
-	}
-	return result, nil
 }
 
 // GetChildren возвращает map[код_ребенка] -> количество на единицу родителя (только прямые потомки, исключая материалы)

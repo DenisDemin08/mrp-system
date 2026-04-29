@@ -62,7 +62,7 @@ func (h *OrderHandler) createExpense(code string, quantity int) error {
 
 // coverRequirement рекурсивно покрывает потребность в компоненте code.
 // Сначала проверяет остаток самого компонента. Если хватает – списывает.
-// Если не хватает – списывает то, что есть, а недостающее покрывает прямыми потомками (один уровень вниз).
+// Если не хватает – списывает то, что есть, а недостающее покрывает прямыми потомками.
 // Материалы считаются критичными – заказ невыполним.
 func (h *OrderHandler) coverRequirement(code string, needed int) error {
 	if needed <= 0 {
@@ -139,7 +139,7 @@ func (h *OrderHandler) GetOne(c *gin.Context) {
 	c.JSON(http.StatusOK, order)
 }
 
-// Create обрабатывает POST /api/orders (без проверки остатка)
+// Create обрабатывает POST /api/orders
 func (h *OrderHandler) Create(c *gin.Context) {
 	var order models.Order
 	if err := c.ShouldBindJSON(&order); err != nil {
@@ -166,7 +166,7 @@ func (h *OrderHandler) Create(c *gin.Context) {
 	c.JSON(http.StatusCreated, order)
 }
 
-// Update обрабатывает PUT /api/orders/:id – закрытие заказа с рекурсивным списанием
+// Update обрабатывает PUT /api/orders/:id
 func (h *OrderHandler) Update(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
@@ -231,4 +231,95 @@ func (h *OrderHandler) Delete(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusNoContent, nil)
+}
+
+// GetPlanning возвращает список открытых заказов c расчетом всех необходимых компонентов
+func (h *OrderHandler) GetPlanning(c *gin.Context) {
+	orders, err := h.orderRepo.GetAll()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Открытые заказы
+	openOrders := make([]models.Order, 0)
+	for _, o := range orders {
+		if o.Status == "Открыт" {
+			openOrders = append(openOrders, o)
+		}
+	}
+
+	// Текущие остатки всех номенклатур
+	stocks, err := h.warehouseRepo.GetAllStocks()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	stockMap := make(map[string]int)
+	for _, s := range stocks {
+		code, _ := s["code"].(string)
+		qty, _ := s["quantity"].(int)
+		stockMap[code] = qty
+	}
+
+	type ComponentReq struct {
+		Code      string `json:"code"`
+		Type      string `json:"type"`
+		Required  int    `json:"required"`
+		Available int    `json:"available"`
+		Deficit   int    `json:"deficit"`
+	}
+	type OrderPlan struct {
+		OrderID    int            `json:"orderId"`
+		OrderCode  string         `json:"orderCode"`
+		OrderQty   int            `json:"orderQty"`
+		Components []ComponentReq `json:"components"`
+	}
+
+	result := make([]OrderPlan, 0)
+	for _, order := range openOrders {
+		// Получаем всех потомков (включая само изделие)
+		descendants, err := h.nRepo.GetDescendants(order.NomenclatureCode)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+
+		// Собираем потребности (код -> общее количество)
+		reqMap := make(map[string]int)
+		typeMap := make(map[string]string)
+		for _, d := range descendants {
+			// Пропускаем само изделие
+			if d.Code == order.NomenclatureCode {
+				continue
+			}
+			reqMap[d.Code] += d.Quantity * order.Quantity
+			typeMap[d.Code] = d.Type
+		}
+
+		// Формируем список компонентов
+		compList := make([]ComponentReq, 0)
+		for code, required := range reqMap {
+			available := stockMap[code]
+			deficit := required - available
+			if deficit < 0 {
+				deficit = 0
+			}
+			compList = append(compList, ComponentReq{
+				Code:      code,
+				Type:      typeMap[code],
+				Required:  required,
+				Available: available,
+				Deficit:   deficit,
+			})
+		}
+
+		result = append(result, OrderPlan{
+			OrderID:    order.ID,
+			OrderCode:  order.NomenclatureCode,
+			OrderQty:   order.Quantity,
+			Components: compList,
+		})
+	}
+	c.JSON(http.StatusOK, result)
 }

@@ -50,7 +50,7 @@ func (h *WarehouseHandler) GetOne(c *gin.Context) {
 	c.JSON(http.StatusOK, op)
 }
 
-// GetStock возвращает все остатки
+// GetAllStocks возвращает все остатки
 func (h *WarehouseHandler) GetAllStocks(c *gin.Context) {
 	stocks, err := h.repo.GetAllStocks()
 	if err != nil {
@@ -82,6 +82,11 @@ func (h *WarehouseHandler) Create(c *gin.Context) {
 	if op.OperationTime.IsZero() {
 		op.OperationTime = time.Now()
 	}
+	// Запрет операций в будущем
+	if op.OperationTime.After(time.Now()) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "нельзя указывать дату в будущем"})
+		return
+	}
 	if _, err := h.nRepo.GetByCode(op.NomenclatureCode); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "nomenclature code does not exist"})
 		return
@@ -107,6 +112,12 @@ func (h *WarehouseHandler) Update(c *gin.Context) {
 		return
 	}
 	op.ID = id
+	// Если время не передано, оставляем текущее (можно не менять)
+	// Но если передано – проверяем, чтобы не было будущим
+	if !op.OperationTime.IsZero() && op.OperationTime.After(time.Now()) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "нельзя указывать дату в будущем"})
+		return
+	}
 	err = h.repo.Update(&op)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})

@@ -72,8 +72,8 @@ async updateOrder(id, order) {
 async deleteOrder(id) {
     await axios.delete(`${API_URL}/orders/${id}`);
 },
-async getPlanning() {
-    const response = await axios.get(`${API_URL}/orders/planning`);
+async getTotalPlanning() {
+    const response = await axios.get(`${API_URL}/orders/total-planning`);
     return response.data;
-},
+}
 };

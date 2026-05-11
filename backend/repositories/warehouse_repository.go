@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"mrp-system/backend/models"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 )
@@ -43,7 +44,6 @@ func (r *WarehouseRepository) GetByNomenclatureCode(code string) ([]models.Wareh
 	return ops, err
 }
 
-// GetAllStocks возвращает остатки по всем номенклатурам
 func (r *WarehouseRepository) GetAllStocks() ([]map[string]interface{}, error) {
 	query := `
         SELECT 
@@ -61,7 +61,41 @@ func (r *WarehouseRepository) GetAllStocks() ([]map[string]interface{}, error) {
 		return nil, fmt.Errorf("query error: %w", err)
 	}
 	defer rows.Close()
+	var stocks []map[string]interface{}
+	for rows.Next() {
+		var code string
+		var typ string
+		var quantity int
+		if err := rows.Scan(&code, &typ, &quantity); err != nil {
+			return nil, fmt.Errorf("scan error: %w", err)
+		}
+		stocks = append(stocks, map[string]interface{}{
+			"code":     code,
+			"type":     typ,
+			"quantity": quantity,
+		})
+	}
+	return stocks, nil
+}
 
+// GetStocksOnDate возвращает остатки на указанную дату
+func (r *WarehouseRepository) GetStocksOnDate(date time.Time) ([]map[string]interface{}, error) {
+	query := `
+        SELECT 
+            n.code, 
+            n.type, 
+            ISNULL(SUM(CASE WHEN wo.operation_type = 'Поступление' THEN wo.quantity ELSE 0 END), 0) - 
+            ISNULL(SUM(CASE WHEN wo.operation_type = 'Расход' THEN wo.quantity ELSE 0 END), 0) AS quantity
+        FROM dbo.Nomenclature n
+        LEFT JOIN dbo.WarehouseOperations wo ON n.code = wo.nomenclature_code AND wo.operation_time <= @p1
+        GROUP BY n.code, n.type
+        ORDER BY n.code
+    `
+	rows, err := r.db.Queryx(query, date)
+	if err != nil {
+		return nil, fmt.Errorf("query error: %w", err)
+	}
+	defer rows.Close()
 	var stocks []map[string]interface{}
 	for rows.Next() {
 		var code string

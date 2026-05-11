@@ -3,6 +3,7 @@ package handlers
 import (
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"time"
 
@@ -16,6 +17,15 @@ type OrderHandler struct {
 	orderRepo     *repositories.OrderRepository
 	nRepo         *repositories.NomenclatureRepository
 	warehouseRepo *repositories.WarehouseRepository
+}
+
+// Список кодов, на которые нельзя создавать заказы (покупные детали и материалы)
+var forbiddenCodes = map[string]bool{
+	"011": true, // Крышка (покупная)
+	"012": true, // Кнопка (покупная)
+	"003": true, // Плата управления (покупная)
+	"004": true, // Кабель micro-USB (покупной)
+	// при необходимости добавьте другие
 }
 
 func NewOrderHandler(orderRepo *repositories.OrderRepository, nRepo *repositories.NomenclatureRepository, warehouseRepo *repositories.WarehouseRepository) *OrderHandler {
@@ -51,6 +61,9 @@ func (h *OrderHandler) getStockByCode(code string) (int, error) {
 
 // createExpense создаёт операцию расхода
 func (h *OrderHandler) createExpense(code string, quantity int) error {
+	if quantity <= 0 {
+		return nil
+	}
 	op := models.WarehouseOperation{
 		NomenclatureCode: code,
 		OperationType:    "Расход",
@@ -61,46 +74,37 @@ func (h *OrderHandler) createExpense(code string, quantity int) error {
 }
 
 // coverRequirement рекурсивно покрывает потребность в компоненте code.
-// Сначала проверяет остаток самого компонента. Если хватает – списывает.
-// Если не хватает – списывает то, что есть, а недостающее покрывает прямыми потомками.
-// Материалы считаются критичными – заказ невыполним.
 func (h *OrderHandler) coverRequirement(code string, needed int) error {
 	if needed <= 0 {
 		return nil
 	}
-	// Информация о номенклатуре
 	nomencl, err := h.nRepo.GetByCode(code)
 	if err != nil || nomencl == nil {
 		return fmt.Errorf("компонент %s не найден", code)
-	}
-	if nomencl.Type == "материал" {
-		return fmt.Errorf("недостаточно материалов: %s требуется %d шт., материалы не подлежат списанию", code, needed)
 	}
 	stock, err := h.getStockByCode(code)
 	if err != nil {
 		return err
 	}
 	if stock >= needed {
-		// достаточно – списываем сразу
 		return h.createExpense(code, needed)
 	}
-	// Не хватает: списываем то, что есть
 	if stock > 0 {
 		if err := h.createExpense(code, stock); err != nil {
 			return err
 		}
 	}
 	deficit := needed - stock
-	// Разбираем на прямых потомков
+	if nomencl.Type == "материал" {
+		return h.createExpense(code, deficit)
+	}
 	children, err := h.nRepo.GetChildren(code)
 	if err != nil {
 		return fmt.Errorf("не удалось получить состав для %s: %v", code, err)
 	}
 	if len(children) == 0 {
-		// У компонента нет детей – значит, это конечная деталь, но её не хватает
 		return fmt.Errorf("недостаточно детали %s: требуется %d шт., а на складе только %d", code, needed, stock)
 	}
-	// Для каждого потомка покрываем потребность: количество потомка = дефицит * количество на единицу родителя
 	for childCode, qtyPerUnit := range children {
 		childNeeded := deficit * qtyPerUnit
 		if err := h.coverRequirement(childCode, childNeeded); err != nil {
@@ -155,20 +159,22 @@ func (h *OrderHandler) Create(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "cannot order materials"})
 		return
 	}
-
-	// Установка даты заказа
-	if order.OrderDate.IsZero() {
-		order.OrderDate = time.Now()
-	} else if order.OrderDate.After(time.Now()) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "дата заказа не может быть в будущем"})
+	// Запрет заказов на определённые детали (покупные)
+	if forbiddenCodes[order.NomenclatureCode] {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "cannot order this item (purchased part)"})
 		return
 	}
-	// Проверка требуемой даты
+	if order.OrderDate.IsZero() {
+		order.OrderDate = time.Now()
+	}
 	if order.RequiredDate.IsZero() {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "требуемая дата обязательна"})
 		return
 	}
-
+	if order.RequiredDate.Before(order.OrderDate) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "требуемая дата не может быть раньше даты заказа"})
+		return
+	}
 	err = h.orderRepo.Create(&order)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -177,6 +183,7 @@ func (h *OrderHandler) Create(c *gin.Context) {
 	c.JSON(http.StatusCreated, order)
 }
 
+// Update обрабатывает PUT /api/orders/:id
 func (h *OrderHandler) Update(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
@@ -209,23 +216,17 @@ func (h *OrderHandler) Update(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "cannot order materials"})
 		return
 	}
+	if forbiddenCodes[order.NomenclatureCode] {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "cannot order this item (purchased part)"})
+		return
+	}
 
-	now := time.Now()
-	// Обработка даты создания
 	if !order.OrderDate.IsZero() {
-		if order.OrderDate.After(now) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "дата заказа не может быть в будущем"})
-			return
-		}
+		// разрешаем любую дату (проверка на будущее/прошлое убрана)
 	} else {
 		order.OrderDate = oldOrder.OrderDate
 	}
-	// Обработка требуемой даты
 	if !order.RequiredDate.IsZero() {
-		if order.RequiredDate.Before(now) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "требуемая дата не может быть в прошлом"})
-			return
-		}
 		if order.RequiredDate.Before(order.OrderDate) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "требуемая дата не может быть раньше даты заказа"})
 			return
@@ -267,85 +268,25 @@ func (h *OrderHandler) Delete(c *gin.Context) {
 	c.JSON(http.StatusNoContent, nil)
 }
 
-// calculateRequirement рекурсивно рассчитывает необходимые материалы для покрытия потребности в компоненте code,
-// а также возвращает, сколько единиц этого компонента можно произвести из имеющихся материалов.
-// Возвращает: (map[код_материала] -> количество, needForComponent int) – сколько материалов нужно и сколько можно произвести компонента.
-func (h *OrderHandler) calculateRequirementWithProd(code string, needed int) (map[string]int, int, error) {
-	result := make(map[string]int)
-	if needed <= 0 {
-		return result, 0, nil
-	}
-	nomencl, err := h.nRepo.GetByCode(code)
-	if err != nil || nomencl == nil {
-		return nil, 0, fmt.Errorf("компонент %s не найден", code)
-	}
-	stock, err := h.getStockByCode(code)
-	if err != nil {
-		return nil, 0, err
-	}
-	if stock >= needed {
-		// Хватает – ничего не нужно, компонент полностью обеспечен
-		return result, needed, nil
-	}
-	deficit := needed - stock
-	if nomencl.Type == "материал" {
-		// Материал – его нужно добавить
-		result[code] = deficit
-		return result, 0, nil // произвести из материала нельзя
-	}
-	// Узел или деталь – разбираем на прямых потомков
-	children, err := h.nRepo.GetChildren(code)
-	if err != nil {
-		return nil, 0, fmt.Errorf("не удалось получить состав для %s: %v", code, err)
-	}
-	if len(children) == 0 {
-		// Конечная деталь без состава – но не материал, значит, её не хватает и произвести нельзя
-		result[code] = deficit
-		return result, 0, nil
-	}
-	// Собираем потребности потомков
-	childReqs := make(map[string]int)
-	// Минимальное возможное производство компонента из материалов = бесконечность, затем ограничим
-	maxProducible := deficit
-	for childCode, qtyPerUnit := range children {
-		childNeeded := deficit * qtyPerUnit
-		childMatReqs, childProd, err := h.calculateRequirementWithProd(childCode, childNeeded)
-		if err != nil {
-			return nil, 0, err
-		}
-		for mat, qty := range childMatReqs {
-			childReqs[mat] += qty
-		}
-		// Сколько единиц компонента можно произвести из материалов, ограничено производственной возможностью каждого потомка
-		possibleForChild := childProd / qtyPerUnit
-		if possibleForChild < maxProducible {
-			maxProducible = possibleForChild
-		}
-	}
-	// Если maxProducible == 0, то произвести ничего нельзя, дефицит компонента = deficit
-	// Иначе часть дефицита может быть покрыта производством
-	producible := maxProducible
-	remainingDeficit := deficit - producible
-	if remainingDeficit > 0 {
-		// Для оставшегося дефицита нужно добавить материалы или сам компонент
-		if len(childReqs) > 0 {
-
-		}
-		// Если нет материалов в childReqs, то добавляем сам компонент как дефицит
-		if len(childReqs) == 0 {
-			result[code] = remainingDeficit
-		}
-	}
-	// Возвращаем общую карту материалов (пока без коррекции)
-	for mat, qty := range childReqs {
-		result[mat] += qty
-	}
-	return result, producible + stock, nil
-}
-
-// GetTotalPlanningDetailed возвращает полную потребность по всем компонентам (узлы, детали, материалы)
-// с корректным расчётом дефицита (учёт производства из материалов).
+// GetTotalPlanningDetailed
+// GetTotalPlanningDetailed возвращает потребность только в закупаемых компонентах
 func (h *OrderHandler) GetTotalPlanningDetailed(c *gin.Context) {
+	// Получаем дату из query-параметра
+	dateStr := c.Query("date")
+	var targetDate time.Time
+	var err error
+	if dateStr == "" {
+		targetDate = time.Now()
+	} else {
+		targetDate, err = time.Parse("2006-01-02", dateStr)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid date format, use YYYY-MM-DD"})
+			return
+		}
+	}
+	targetDate = targetDate.Truncate(24 * time.Hour)
+
+	// Все открытые заказы
 	orders, err := h.orderRepo.GetAll()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -361,12 +302,31 @@ func (h *OrderHandler) GetTotalPlanningDetailed(c *gin.Context) {
 		c.JSON(http.StatusOK, []interface{}{})
 		return
 	}
-	type ComponentInfo struct {
-		TotalRequired   int
-		TotalAvailable  int
-		TotalProducible int
+
+	// Остатки на целевую дату
+	stocks, err := h.warehouseRepo.GetStocksOnDate(targetDate)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
 	}
-	compMap := make(map[string]*ComponentInfo)
+	stockMap := make(map[string]int)
+	for _, s := range stocks {
+		code, _ := s["code"].(string)
+		qty, _ := s["quantity"].(int)
+		stockMap[code] = qty
+	}
+
+	// Закупаемые компоненты (финальный уровень)
+	purchaseCodes := []string{"003", "004", "011", "012", "021", "022"}
+	isPurchase := make(map[string]bool)
+	for _, code := range purchaseCodes {
+		isPurchase[code] = true
+	}
+
+	// Потребность (брутто) – только для закупаемых
+	gross := make(map[string]int)
+	needed := make(map[string]bool)
+
 	for _, order := range openOrders {
 		descendants, err := h.nRepo.GetDescendants(order.NomenclatureCode)
 		if err != nil {
@@ -377,56 +337,51 @@ func (h *OrderHandler) GetTotalPlanningDetailed(c *gin.Context) {
 			if d.Code == order.NomenclatureCode {
 				continue
 			}
-			required := d.Quantity * order.Quantity
-			if _, ok := compMap[d.Code]; !ok {
-				avail, _ := h.getStockByCode(d.Code)
-				compMap[d.Code] = &ComponentInfo{
-					TotalRequired:   0,
-					TotalAvailable:  avail,
-					TotalProducible: 0,
-				}
+			if isPurchase[d.Code] {
+				gross[d.Code] += d.Quantity * order.Quantity
+				needed[d.Code] = true
 			}
-			compMap[d.Code].TotalRequired += required
 		}
 	}
-	// Теперь для каждого компонента вычисляем производственную возможность
-	for code, info := range compMap {
-		if info.TotalRequired == 0 {
-			continue
-		}
-		// Находим, сколько можно произвести из материалов (снизу вверх)
-		_, producible, err := h.calculateRequirementWithProd(code, info.TotalRequired)
-		if err == nil {
-			info.TotalProducible = producible
-		}
-	}
+
 	type ComponentDetail struct {
 		Code       string `json:"code"`
+		Name       string `json:"name"`
 		Type       string `json:"type"`
 		Required   int    `json:"required"`
 		Available  int    `json:"available"`
-		Producible int    `json:"producible"`
+		Producible int    `json:"producible"` // всегда 0 для закупаемых
 		Deficit    int    `json:"deficit"`
 	}
 	result := make([]ComponentDetail, 0)
-	for code, info := range compMap {
-		nomencl, _ := h.nRepo.GetByCode(code)
-		typ := "компонент"
-		if nomencl != nil {
-			typ = nomencl.Type
-		}
-		deficit := info.TotalRequired - info.TotalAvailable - info.TotalProducible
+	for code := range needed {
+		required := gross[code]
+		available := stockMap[code]
+		deficit := required - available
 		if deficit < 0 {
 			deficit = 0
 		}
+		nomencl, _ := h.nRepo.GetByCode(code)
+		name := code
+		typ := "компонент"
+		if nomencl != nil {
+			if nomencl.Name != "" {
+				name = nomencl.Name
+			}
+			typ = nomencl.Type
+		}
 		result = append(result, ComponentDetail{
 			Code:       code,
+			Name:       name,
 			Type:       typ,
-			Required:   info.TotalRequired,
-			Available:  info.TotalAvailable,
-			Producible: info.TotalProducible,
+			Required:   required,
+			Available:  available,
+			Producible: 0,
 			Deficit:    deficit,
 		})
 	}
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].Code < result[j].Code
+	})
 	c.JSON(http.StatusOK, result)
 }

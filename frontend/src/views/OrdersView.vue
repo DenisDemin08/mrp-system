@@ -58,7 +58,15 @@
         </div>
         <table class="table table-sm table-bordered">
           <thead>
-            <tr><th>ID</th><th>Код</th><th>Кол-во</th><th>Дата заказа</th><th>Требуемая дата</th><th>Статус</th><th></th></tr>
+            <tr>
+              <th>ID</th>
+              <th>Код</th>
+              <th>Кол-во</th>
+              <th>Дата заказа</th>
+              <th>Требуемая дата</th>
+              <th>Статус</th>
+              <th></th>
+            </tr>
           </thead>
           <tbody>
             <tr v-for="order in filteredOrders" :key="order.id">
@@ -73,6 +81,9 @@
                 <button class="btn btn-sm btn-danger" @click="deleteOrder(order.id)">Del</button>
               </td>
             </tr>
+            <tr v-if="filteredOrders.length === 0">
+              <td colspan="7" class="text-muted">Нет заказов</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -82,6 +93,9 @@
 
 <script>
 import api from '@/services/api';
+
+// Запрещённые для заказа коды
+const FORBIDDEN_ORDER_CODES = ['011', '012', '003', '004'];
 
 export default {
   data() {
@@ -102,11 +116,13 @@ export default {
   },
   computed: {
     availableItems() {
-      return this.allItems.filter(i => i.type !== 'материал');
+      return (this.allItems || []).filter(i => i.type !== 'материал' && !FORBIDDEN_ORDER_CODES.includes(i.code));
     },
     filteredOrders() {
-      if (!this.statusFilter) return this.orders;
-      return this.orders.filter(o => o.status === this.statusFilter);
+      // Защита: убедимся, что orders - массив
+      const ordersList = Array.isArray(this.orders) ? this.orders : [];
+      if (!this.statusFilter) return ordersList;
+      return ordersList.filter(o => o.status === this.statusFilter);
     }
   },
   async mounted() {
@@ -115,11 +131,15 @@ export default {
   methods: {
     async loadData() {
       try {
-        this.orders = await api.getAllOrders();
-        this.allItems = await api.getAll();
+        const ordersData = await api.getAllOrders();
+        this.orders = Array.isArray(ordersData) ? ordersData : [];
+        const itemsData = await api.getAll();
+        this.allItems = Array.isArray(itemsData) ? itemsData : [];
       } catch (e) {
         console.error(e);
         alert('Ошибка загрузки данных');
+        this.orders = [];
+        this.allItems = [];
       }
     },
     formatDate(dateStr) {
@@ -150,23 +170,18 @@ export default {
     },
     toLocalDatetime(isoString) {
       if (!isoString) return null;
-      // Обратите внимание: new Date(isoString) создает дату в локальном часовом поясе пользователя.
-      // VueDatePicker сам корректно отобразит её, если передать объект Date.
       return new Date(isoString);
     },
     formatDateForServer(date) {
       if (!date) return null;
-      // Если date — это объект Date, форматируем в ISO строку.
       if (date instanceof Date) {
         return date.toISOString();
       }
-      // Если date — это уже строка, отправляем как есть (может понадобиться для редактирования).
       return date;
     },
     async saveOrder() {
       try {
         const payload = { ...this.form };
-        // Преобразуем даты в ISO строку для отправки на сервер
         payload.orderDate = this.formatDateForServer(payload.orderDate);
         payload.requiredDate = this.formatDateForServer(payload.requiredDate);
 
@@ -195,3 +210,6 @@ export default {
   }
 };
 </script>
+
+<style scoped>
+</style>

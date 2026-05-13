@@ -310,7 +310,7 @@ func (h *OrderHandler) GetTotalPlanningDetailed(c *gin.Context) {
 		stockMap[code] = qty
 	}
 
-	// Закупаемые компоненты (финальные)
+	// Закупаемые компоненты
 	purchaseCodes := []string{"003", "004", "011", "012", "021", "022"}
 	isPurchase := make(map[string]bool)
 	for _, code := range purchaseCodes {

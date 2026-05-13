@@ -9,7 +9,7 @@
             <label class="form-label">Номенклатура</label>
             <select v-model="form.nomenclatureCode" class="form-select" required>
               <option v-for="item in items" :key="item.code" :value="item.code">
-                {{ item.code }} - {{ item.type }}
+                {{ item.code }} - {{ item.name }}
               </option>
             </select>
           </div>
@@ -89,7 +89,7 @@ export default {
         nomenclatureCode: '',
         operationType: 'Поступление',
         quantity: 1,
-        operationTime: null, // теперь хранит объект Date
+        operationTime: null,
       },
       editing: false,
       filterCode: '',
@@ -151,7 +151,7 @@ export default {
         nomenclatureCode: op.nomenclatureCode,
         operationType: op.operationType,
         quantity: op.quantity,
-        operationTime: new Date(op.operationTime) // преобразуем строку в Date
+        operationTime: new Date(op.operationTime)
       };
       this.editing = true;
     },
@@ -162,7 +162,7 @@ export default {
         if (payload.operationTime) {
           payload.operationTime = payload.operationTime.toISOString();
         } else {
-          delete payload.operationTime; // сервер сам подставит текущее время
+          delete payload.operationTime;
         }
         if (this.editing) {
           await api.updateWarehouseOperation(this.form.id, payload);

@@ -112,8 +112,6 @@ func (h *WarehouseHandler) Update(c *gin.Context) {
 		return
 	}
 	op.ID = id
-	// Если время не передано, оставляем текущее (можно не менять)
-	// Но если передано – проверяем, чтобы не было будущим
 	if !op.OperationTime.IsZero() && op.OperationTime.After(time.Now()) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "нельзя указывать дату в будущем"})
 		return

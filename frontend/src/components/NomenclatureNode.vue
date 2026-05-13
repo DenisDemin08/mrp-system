@@ -4,7 +4,7 @@
       <span @click="toggle" class="toggle me-2" v-if="hasChildren">
         {{ expanded ? '▼' : '►' }}
       </span>
-      <span class="node-name fw-bold me-2">{{ item.code }} - {{ item.type }}</span>
+      <span class="node-name fw-bold me-2">{{ item.code }} - {{ item.name || item.type }}</span>
       <span class="badge bg-secondary me-2">{{ item.unit }}</span>
       <span class="me-2">Кол-во: {{ item.quantity }}</span>
       <span class="me-2">Цена: {{ item.price }}</span>

@@ -19,13 +19,12 @@ type OrderHandler struct {
 	warehouseRepo *repositories.WarehouseRepository
 }
 
-// Список кодов, на которые нельзя создавать заказы (покупные детали и материалы)
+// Список кодов, на которые нельзя создавать заказы
 var forbiddenCodes = map[string]bool{
-	"011": true, // Крышка (покупная)
-	"012": true, // Кнопка (покупная)
-	"003": true, // Плата управления (покупная)
-	"004": true, // Кабель micro-USB (покупной)
-	// при необходимости добавьте другие
+	"011": true,
+	"012": true,
+	"003": true,
+	"004": true,
 }
 
 func NewOrderHandler(orderRepo *repositories.OrderRepository, nRepo *repositories.NomenclatureRepository, warehouseRepo *repositories.WarehouseRepository) *OrderHandler {
@@ -222,7 +221,6 @@ func (h *OrderHandler) Update(c *gin.Context) {
 	}
 
 	if !order.OrderDate.IsZero() {
-		// разрешаем любую дату (проверка на будущее/прошлое убрана)
 	} else {
 		order.OrderDate = oldOrder.OrderDate
 	}
@@ -268,10 +266,8 @@ func (h *OrderHandler) Delete(c *gin.Context) {
 	c.JSON(http.StatusNoContent, nil)
 }
 
-// GetTotalPlanningDetailed
 // GetTotalPlanningDetailed возвращает потребность только в закупаемых компонентах
 func (h *OrderHandler) GetTotalPlanningDetailed(c *gin.Context) {
-	// Получаем дату из query-параметра
 	dateStr := c.Query("date")
 	var targetDate time.Time
 	var err error
@@ -286,7 +282,6 @@ func (h *OrderHandler) GetTotalPlanningDetailed(c *gin.Context) {
 	}
 	targetDate = targetDate.Truncate(24 * time.Hour)
 
-	// Все открытые заказы
 	orders, err := h.orderRepo.GetAll()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -303,7 +298,6 @@ func (h *OrderHandler) GetTotalPlanningDetailed(c *gin.Context) {
 		return
 	}
 
-	// Остатки на целевую дату
 	stocks, err := h.warehouseRepo.GetStocksOnDate(targetDate)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -316,32 +310,34 @@ func (h *OrderHandler) GetTotalPlanningDetailed(c *gin.Context) {
 		stockMap[code] = qty
 	}
 
-	// Закупаемые компоненты (финальный уровень)
+	// Закупаемые компоненты (финальные)
 	purchaseCodes := []string{"003", "004", "011", "012", "021", "022"}
 	isPurchase := make(map[string]bool)
 	for _, code := range purchaseCodes {
 		isPurchase[code] = true
 	}
 
-	// Потребность (брутто) – только для закупаемых
-	gross := make(map[string]int)
-	needed := make(map[string]bool)
-
+	requirements := make(map[string]int)
 	for _, order := range openOrders {
-		descendants, err := h.nRepo.GetDescendants(order.NomenclatureCode)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
-		}
-		for _, d := range descendants {
-			if d.Code == order.NomenclatureCode {
-				continue
+		var compute func(code string, multiplier int)
+		compute = func(code string, multiplier int) {
+			nomencl, err := h.nRepo.GetByCode(code)
+			if err != nil || nomencl == nil {
+				return
 			}
-			if isPurchase[d.Code] {
-				gross[d.Code] += d.Quantity * order.Quantity
-				needed[d.Code] = true
+			if isPurchase[code] {
+				requirements[code] += multiplier
+				return
+			}
+			children, err := h.nRepo.GetChildren(code)
+			if err != nil {
+				return
+			}
+			for childCode, qtyPerUnit := range children {
+				compute(childCode, multiplier*qtyPerUnit)
 			}
 		}
+		compute(order.NomenclatureCode, order.Quantity)
 	}
 
 	type ComponentDetail struct {
@@ -350,12 +346,11 @@ func (h *OrderHandler) GetTotalPlanningDetailed(c *gin.Context) {
 		Type       string `json:"type"`
 		Required   int    `json:"required"`
 		Available  int    `json:"available"`
-		Producible int    `json:"producible"` // всегда 0 для закупаемых
+		Producible int    `json:"producible"`
 		Deficit    int    `json:"deficit"`
 	}
 	result := make([]ComponentDetail, 0)
-	for code := range needed {
-		required := gross[code]
+	for code, required := range requirements {
 		available := stockMap[code]
 		deficit := required - available
 		if deficit < 0 {

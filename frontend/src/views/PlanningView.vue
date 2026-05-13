@@ -31,7 +31,7 @@
         <tbody>
           <tr v-for="item in items" :key="item.code">
             <td>{{ item.code }}</td>
-            <td>{{ item.name || item.code }}</td>
+            <td>{{ item.name }}</td>
             <td>{{ item.type }}</td>
             <td>{{ item.required }}</td>
             <td>{{ item.available }}</td>
